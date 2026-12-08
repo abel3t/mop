@@ -1,0 +1,106 @@
+# Push a tag like v0.2.0 (matching the version in Cargo.toml) to release:
+# builds one universal mop (Apple Silicon + Intel), attaches it to a GitHub
+# Release, then points the formula in abel3t/homebrew-tap at it.
+# Needs the secret TAP_TOKEN: a fine-grained token with Contents read and write
+# on abel3t/homebrew-tap only. Actions are pinned by commit: this job holds that
+# token, and a moved tag must not run new code with it.
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master
+        with:
+          toolchain: stable
+          targets: aarch64-apple-darwin, x86_64-apple-darwin
+      - name: Tag matches Cargo.toml
+        run: |
+          v=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          test "v$v" = "$GITHUB_REF_NAME" || { echo "tag $GITHUB_REF_NAME, Cargo.toml $v"; exit 1; }
+      - run: cargo test --locked
+      - name: Build
+        env:
+          # As the README says (macOS 11+): the Intel half would otherwise claim 10.12.
+          MACOSX_DEPLOYMENT_TARGET: "11.0"
+        run: |
+          cargo build --release --locked --target aarch64-apple-darwin
+          cargo build --release --locked --target x86_64-apple-darwin
+          mkdir dist
+          lipo -create -output dist/mop \
+            target/aarch64-apple-darwin/release/mop \
+            target/x86_64-apple-darwin/release/mop
+          # The linker signs only the arm64 half (Apple Silicon runs nothing
+          # unsigned); sign the whole so both halves carry one and it verifies.
+          codesign --force -s - dist/mop
+          codesign -v dist/mop
+          dist/mop --version
+          tar -czf mop-macos.tar.gz -C dist mop
+          shasum -a 256 mop-macos.tar.gz > mop-macos.tar.gz.sha256
+      - name: Release notes from CHANGELOG.md
+        run: |
+          # This version's section: from its heading to the next one.
+          awk -v v="${GITHUB_REF_NAME#v}" '
+            /^## / { on = (index($0, "## " v) == 1); next }
+            on' CHANGELOG.md > notes.md
+          test -s notes.md || { echo "CHANGELOG.md has no section for $GITHUB_REF_NAME"; exit 1; }
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # Run again for the same tag, it adds the files to the release made the first time.
+          gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 ||
+            gh release create "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" --notes-file notes.md
+          gh release upload "$GITHUB_REF_NAME" --clobber mop-macos.tar.gz mop-macos.tar.gz.sha256
+      - name: Update the formula
+        env:
+          GH_TOKEN: ${{ secrets.TAP_TOKEN }}
+        run: |
+          v=${GITHUB_REF_NAME#v}
+          sha=$(cut -d' ' -f1 mop-macos.tar.gz.sha256)
+          gh repo clone abel3t/homebrew-tap tap
+          mkdir -p tap/Formula
+          cat > tap/Formula/mop.rb <<EOF
+          class Mop < Formula
+            desc "Space back, nothing broken: a disk cleaner that explains every item"
+            homepage "https://github.com/$GITHUB_REPOSITORY"
+            url "https://github.com/$GITHUB_REPOSITORY/releases/download/v$v/mop-macos.tar.gz"
+            sha256 "$sha"
+            license "GPL-3.0-or-later"
+
+            depends_on :macos
+
+            def install
+              bin.install "mop"
+            end
+
+            def caveats
+              <<~TEXT
+                Some folders under ~/Library can only be read once your terminal
+                has Full Disk Access: System Settings > Privacy & Security.
+              TEXT
+            end
+
+            test do
+              assert_match "mop #{version}", shell_output("#{bin}/mop --version")
+            end
+          end
+          EOF
+          cd tap
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add Formula/mop.rb
+          # Run again with nothing new, there is nothing to commit: not an error.
+          git diff --cached --quiet && { echo "formula already at $v"; exit 0; }
+          git commit -m "mop $v"
+          git push "https://x-access-token:$GH_TOKEN@github.com/abel3t/homebrew-tap.git" HEAD

@@ -1,0 +1,1043 @@
+# mop's rules, compiled into the binary: edit, then `cargo build`. Checked by `cargo test`
+# (src/rules.rs): a missing required field, a field the rule's kind does nothing with, a kind made
+# in code, or an id used twice is an error, named with the rule's id.
+#
+# How rules meet
+#   Every rule finds its items on its own, then:
+#   - what a rule keeps (the newest version, an item too recent, one a running
+#     program uses) is offered by no other rule, nor anything inside it;
+#   - when two rules offer nested paths, the deeper one wins and the folder
+#     holding it is offered in the pieces around it;
+#   - rules with `catch_all = true` go last and take only what is left.
+#   So a rule's place in this file only sets the order groups are shown in.
+#   Two rules must not offer the very same path: a test checks.
+#
+# Every rule
+#   id          required, unique: `mop list <id>`, `mop delete <id>`
+#   group       required: the heading it is listed under. Group by what the user
+#               works with (Languages, AI tools, IDEs & editors…), not by kind of
+#               file; in Languages, `name` starts with the language (".NET: …").
+#   name        required: what the items are
+#   kind        required: what finds the items (below)
+#   safety      required (except kind projects): safe | caution | risky
+#                 safe     comes back by itself, nothing of yours is lost;
+#                          the `s` key selects every safe item (and only those)
+#                 caution  comes back, but costs a download or rebuild, or
+#                          holds history
+#                 risky    may hold your data, or is a guess
+#               Some kinds judge each item themselves (docker, homebrew's
+#               autoremove); then `safety` only labels the rule.
+#   app, note   which app it comes from; why it can go, how it comes back
+#   disabled    true turns the rule off (on `projects`: no projects scan and
+#               no pnpm store; the installed tools stay)
+#
+# Kinds, and the fields each takes
+#   path               each match of `paths` is an item.
+#                        paths, exclude, older_than_days, min_size_mb, catch_all
+#   versions           each match of `paths` is a folder of versions: the
+#                      newest `keep` of each name stay, and any one a link
+#                      points into or a `keep_named_in` file names.
+#                        paths, keep (default 1), version_regex, protect_links,
+#                        keep_named_in, min_size_mb
+#   editor-extensions  each match is a VS Code-style extensions folder; offers
+#                      only extensions no profile lists and that are obsolete
+#                      or superseded.        paths, min_size_mb
+#   sparkle            each match is a Sparkle update folder, skipped while
+#                      that app's updater runs.         paths, min_size_mb
+#   ollama             each match is a model store, offered whole if it holds
+#                      models.                          paths, min_size_mb
+#   orphans            folders in ~/Library no installed app owns.
+#                        older_than_days, min_size_mb, catch_all
+#   simulators         Xcode simulators not used for older_than_days (30).
+#   sim-runtimes       simulator runtimes but the newest per platform, not used
+#                      for older_than_days.
+#   docker, homebrew   what the tool itself can free; no fields.
+#   projects           where the projects, the installed tools and the pnpm
+#                      store are listed. Build output is found by walking all
+#                      of home, not by paths. At most one.
+#
+# Field details
+#   paths            `~` is home. `{a,b}` alternatives. Globs `*` `?` `[ab]`,
+#                    case-sensitive; `*` matches dot files, not `/`.
+#                    `${VAR}` or `${VAR:-default}` comes from the environment;
+#                    unset without a default, the path names nothing. A path
+#                    in `~/.cache` is also looked for in $XDG_CACHE_HOME.
+#   exclude          globs; an item matching one is skipped (here `*` may
+#                    cross `/`).
+#   older_than_days  path, orphans: nothing in the item, or directly in it,
+#                    changed for this many days. Simulators and runtimes:
+#                    not used.
+#   min_size_mb      smaller items are not listed (MB = 1,000,000 bytes).
+#   version_regex    a `name` group: the newest `keep` per name. A `ver` group:
+#                    what to sort by (else the whole name). Folders it does
+#                    not match are left alone.
+#   protect_links    symlinks; the version each points into is kept. Links
+#                    beside the versions (`current`) keep theirs too.
+#   keep_named_in    files naming a version to keep (`20.10.0`), or another
+#                    file beside them that does (nvm's `lts/iron`).
+#   keep_pinned      rust | python | ruby | node | java | go, or `*` (the folder
+#                    holding the versions names it): versions a project pins
+#                    (`.python-version`, `.tool-versions`, `rust-toolchain.toml`…)
+#                    or the manager's default are kept; with python, also any
+#                    a virtualenv runs on. `keep = 0` then keeps none for being
+#                    newest: only what is pinned, linked to or named.
+#   catch_all        broad rules (`~/Library/Caches/*`): settled after all
+#                    the others, so they take only what no rule took or kept.
+#
+# Never offered, whatever a rule says: what `guard.rs` guards (macOS's own folders, keys and
+# credentials, iCloud, the Photos library, a folder in home holding repositories…), symlinks, and
+# the names memory, CLAUDE.md, AGENTS.md, settings.json, .DS_Store.
+
+[[rule]]
+id = "claude-code-versions"
+group = "AI tools"
+app = "Claude Code"
+name = "Old Claude Code versions"
+kind = "versions"
+paths = ["~/.local/share/claude/versions"]
+keep = 1
+protect_links = ["~/.local/bin/claude"]
+safety = "safe"
+note = "The CLI downloads a full binary for every update and never removes old ones. The version ~/.local/bin/claude points to is always kept."
+
+[[rule]]
+id = "claude-desktop-code-versions"
+group = "AI tools"
+app = "Claude Desktop"
+name = "Old Claude Code builds bundled by Claude Desktop"
+kind = "versions"
+paths = ["~/Library/Application Support/Claude/{claude-code,claude-code-vm}"]
+keep = 1
+safety = "safe"
+note = "Claude Desktop keeps its own copy of Claude Code per version."
+
+[[rule]]
+id = "claude-code-sessions"
+group = "AI tools"
+app = "Claude Code"
+name = "Old Claude Code conversations"
+kind = "path"
+paths = ["${CLAUDE_CONFIG_DIR:-~/.claude}/projects/*/*"]
+older_than_days = 30
+safety = "caution"
+note = "Transcripts of past sessions. Deleted ones can no longer be resumed with --resume."
+
+[[rule]]
+id = "claude-code-scratch"
+group = "AI tools"
+app = "Claude Code"
+name = "Claude Code edit history, snapshots and debug logs"
+kind = "path"
+paths = [
+  "${CLAUDE_CONFIG_DIR:-~/.claude}/{shell-snapshots,debug,todos,session-env,telemetry,statsig}/*",
+  "~/Library/Caches/claude-cli-nodejs/*",
+]
+older_than_days = 7
+safety = "safe"
+note = "Shell snapshots, task lists, MCP and debug logs of past sessions."
+
+[[rule]]
+id = "claude-code-history"
+group = "AI tools"
+app = "Claude Code"
+name = "Claude Code undo history and pasted text"
+kind = "path"
+paths = ["${CLAUDE_CONFIG_DIR:-~/.claude}/{file-history,paste-cache}/*"]
+older_than_days = 30
+safety = "caution"
+note = "What /rewind restores, and text you pasted, for past sessions. A resumed session can no longer undo its edits."
+
+[[rule]]
+id = "claude-desktop-vm"
+group = "AI tools"
+app = "Claude Desktop"
+name = "Claude Desktop agent VM image"
+kind = "path"
+paths = ["~/Library/Application Support/Claude/vm_bundles"]
+safety = "caution"
+note = "Virtual machine used by agent / Cowork mode. Downloaded again the next time you use that feature."
+
+[[rule]]
+id = "claude-desktop-cache"
+group = "AI tools"
+app = "Claude Desktop"
+name = "Claude Desktop caches"
+kind = "path"
+paths = [
+  "~/Library/Application Support/Claude/{Cache,Code Cache,GPUCache,DawnGraphiteCache,DawnWebGPUCache,GraphiteDawnCache,Crashpad,sentry}",
+  "~/Library/Caches/com.anthropic.claudefordesktop*",
+  "~/Library/Logs/Claude",
+]
+safety = "safe"
+note = "Chromium caches and logs; rebuilt on launch."
+
+[[rule]]
+id = "codex-releases"
+group = "AI tools"
+app = "Codex"
+name = "Old Codex releases"
+kind = "versions"
+paths = ["${CODEX_HOME:-~/.codex}/packages/*/releases"]
+keep = 1
+protect_links = ["${CODEX_HOME:-~/.codex}/packages/*/current"]
+safety = "safe"
+note = "Each Codex update adds a release; the one `current` points to is kept."
+
+[[rule]]
+id = "codex-sessions"
+group = "AI tools"
+app = "Codex"
+name = "Old Codex conversations"
+kind = "path"
+paths = ["${CODEX_HOME:-~/.codex}/sessions/*/*/*", "${CODEX_HOME:-~/.codex}/archived_sessions/*"]
+older_than_days = 30
+safety = "caution"
+note = "Session rollouts, one folder per day."
+
+[[rule]]
+id = "codex-generated-images"
+group = "AI tools"
+app = "Codex"
+name = "Images generated by Codex"
+kind = "path"
+paths = ["${CODEX_HOME:-~/.codex}/generated_images/*"]
+older_than_days = 30
+safety = "risky"
+note = "Every image Codex generated, kept forever. Save the ones you want before deleting."
+
+[[rule]]
+id = "codex-scratch"
+group = "AI tools"
+app = "Codex"
+name = "Codex logs and temp files"
+kind = "path"
+paths = ["${CODEX_HOME:-~/.codex}/{log,tmp,.tmp}/*"]
+older_than_days = 14
+safety = "safe"
+
+[[rule]]
+id = "codex-worktrees"
+group = "AI tools"
+app = "Codex"
+name = "Stale Codex worktrees"
+kind = "path"
+paths = ["${CODEX_HOME:-~/.codex}/worktrees/*"]
+older_than_days = 14
+safety = "risky"
+note = "Checkouts Codex made for tasks. One may still hold changes you never applied: look before deleting."
+
+[[rule]]
+id = "cursor-agent-versions"
+group = "AI tools"
+app = "Cursor Agent"
+name = "Old cursor-agent versions"
+kind = "versions"
+paths = ["~/.local/share/cursor-agent/versions"]
+keep = 1
+protect_links = ["~/.local/bin/cursor-agent"]
+safety = "safe"
+
+[[rule]]
+id = "gemini-scratch"
+group = "AI tools"
+app = "Gemini / Antigravity"
+name = "Antigravity CLI cache"
+kind = "path"
+paths = ["~/.gemini/antigravity-cli/cache"]
+older_than_days = 7
+safety = "safe"
+
+[[rule]]
+id = "gemini-sessions"
+group = "AI tools"
+app = "Gemini CLI"
+name = "Old Gemini CLI project folders"
+kind = "path"
+paths = ["~/.gemini/tmp/*"]
+older_than_days = 30
+# Not scratch despite the name.
+safety = "risky"
+note = "Each holds a project's saved chats (/chat save), prompt history and /restore checkpoints: gone with it."
+
+[[rule]]
+id = "antigravity-brain"
+group = "AI tools"
+app = "Gemini / Antigravity"
+name = "Old Antigravity conversations"
+kind = "path"
+paths = ["~/.gemini/antigravity-cli/brain/*", "~/.gemini/antigravity/brain/*"]
+older_than_days = 30
+safety = "caution"
+
+[[rule]]
+id = "ai-tool-caches"
+group = "AI tools"
+app = "Various"
+name = "AI tool download caches"
+kind = "path"
+paths = [
+  "~/.cache/{codex-runtimes,opencode,amp,antigravity}",
+  "${npm_config_cache:-~/.npm}/_npx",
+]
+safety = "safe"
+note = "Runtimes and MCP servers fetched on demand (npx etc.); re-downloaded when needed."
+
+[[rule]]
+id = "ai-browser-profiles"
+group = "AI tools"
+app = "Chrome DevTools MCP / Antigravity"
+name = "Browser profiles AI agents drive"
+kind = "path"
+paths = ["~/.cache/chrome-devtools-mcp", "~/.gemini/antigravity-browser-profile"]
+older_than_days = 7
+safety = "caution"
+note = "Chrome profiles the agent opens: made again on the next run, but logins and cookies made in them are lost."
+
+[[rule]]
+id = "conductor-agent-binaries"
+group = "AI tools"
+app = "Conductor"
+name = "Old agent binaries bundled by Conductor"
+kind = "versions"
+paths = ["~/Library/Application Support/com.conductor.app/agent-binaries/*"]
+keep = 1
+safety = "safe"
+note = "Conductor keeps its own Claude Code / Codex / Muse per version; only the newest is used."
+
+[[rule]]
+id = "ollama-models"
+group = "AI tools"
+app = "Ollama"
+name = "Ollama models"
+kind = "ollama"
+paths = ["${OLLAMA_MODELS:-~/.ollama/models}"]
+safety = "risky"
+note = "Every downloaded model. To keep some, remove single ones with `ollama rm <model>` instead."
+
+[[rule]]
+id = "huggingface-cache"
+group = "AI tools"
+app = "Hugging Face / Whisper / llama.cpp"
+name = "Downloaded AI models"
+kind = "path"
+# Hugging Face shares downloaded files between models (`hub/blobs`): a model's own folder frees
+# little alone, so the cache goes as one item that names the models in it. Whisper's are one file
+# per model.
+paths = [
+  "${HF_HOME:-~/.cache/huggingface}",
+  "${TORCH_HOME:-~/.cache/torch}",
+  "~/.cache/whisper/*",
+  "~/.cache/whisper-cpp",
+  "~/Library/Caches/llama.cpp",
+]
+safety = "caution"
+note = "Downloaded models and datasets. Large; downloaded again the next time something asks for that model."
+
+[[rule]]
+id = "editor-extensions"
+group = "IDEs & editors"
+app = "VS Code family"
+name = "Old / uninstalled editor extensions"
+kind = "editor-extensions"
+paths = [
+  "~/{.vscode,.vscode-insiders,.vscode-oss,.cursor,.windsurf,.antigravity,.kiro,.trae,.positron}/extensions",
+]
+safety = "safe"
+note = "Superseded versions and uninstalled extensions that no profile uses (all profiles' extensions.json are checked)."
+
+[[rule]]
+id = "editor-caches"
+group = "IDEs & editors"
+app = "VS Code family"
+name = "Editor caches"
+kind = "path"
+paths = [
+  "~/Library/Application Support/{Code,Code - Insiders,Cursor,Windsurf,Antigravity,Kiro,Trae,VSCodium,Positron}/{Cache,CachedData,CachedExtensionVSIXs,CachedProfilesData,Code Cache,GPUCache,DawnGraphiteCache,DawnWebGPUCache,logs,Crashpad}",
+  "~/Library/Caches/{com.microsoft.VSCode,com.todesktop.230313mzl4w4u92,com.exafunction.windsurf}*",
+]
+safety = "safe"
+note = "Downloaded VSIX files, compiled code caches for previous editor versions, logs."
+
+[[rule]]
+id = "editor-workspace-storage"
+group = "IDEs & editors"
+app = "VS Code family"
+name = "State of workspaces not opened recently"
+kind = "path"
+paths = [
+  "~/Library/Application Support/{Code,Code - Insiders,Cursor,Windsurf,Antigravity,Kiro,Trae}/User/workspaceStorage/*",
+]
+older_than_days = 90
+safety = "caution"
+note = "Per-folder state (incl. AI chat history in Cursor). Only folders you haven't opened in 90 days."
+
+[[rule]]
+id = "jetbrains-old-versions"
+group = "IDEs & editors"
+app = "JetBrains"
+name = "Settings of old JetBrains IDE versions"
+kind = "versions"
+paths = ["~/Library/Application Support/JetBrains"]
+version_regex = '^(?P<name>[A-Za-z]+?)(?P<ver>\d{4}\.\d+)$'
+keep = 1
+safety = "caution"
+note = "Each IDE upgrade copies settings into a new folder and leaves the old one."
+
+[[rule]]
+id = "jetbrains-caches"
+group = "IDEs & editors"
+app = "JetBrains"
+name = "JetBrains caches and indexes (every version)"
+kind = "path"
+# The rest of each folder stays: LocalHistory there is the IDE's record of your edits, kept nowhere
+# else.
+paths = [
+  "~/Library/Caches/JetBrains/*/{caches,index,jcef_cache,tmp,compile-server,compiler,external_build_system}",
+]
+safety = "caution"
+note = "Rebuilt on next open, which re-indexes every project: quit the IDE first. Local History is kept."
+
+[[rule]]
+id = "android-studio-old-versions"
+group = "IDEs & editors"
+app = "Android Studio"
+name = "Old Android Studio settings & caches"
+kind = "versions"
+paths = ["~/Library/{Application Support,Caches,Logs}/Google"]
+version_regex = '^(?P<name>AndroidStudio)(?P<ver>[\d.]+)$'
+keep = 1
+safety = "caution"
+
+[[rule]]
+id = "node-versions"
+group = "Languages"
+app = "Node.js"
+name = "Node.js: older releases (nvm, fnm)"
+kind = "versions"
+paths = [
+  "${NVM_DIR:-~/.nvm}/versions/node",
+  "${FNM_DIR}/node-versions",
+  "~/.local/share/fnm/node-versions",
+  "~/Library/Application Support/fnm/node-versions",
+]
+version_regex = '^v(?P<name>\d+)\.'
+keep = 1
+protect_links = [
+  "${NVM_DIR:-~/.nvm}/current",
+  "${FNM_DIR}/aliases/*",
+  "~/.local/share/fnm/aliases/*",
+  "~/Library/Application Support/fnm/aliases/*",
+]
+keep_named_in = ["${NVM_DIR:-~/.nvm}/alias/default"]
+keep_pinned = "node"
+safety = "caution"
+note = "Keeps the newest release of each major version, the one nvm or fnm uses by default, and any a project names (.nvmrc, .node-version, .tool-versions)."
+
+[[rule]]
+id = "js-caches"
+group = "Languages"
+app = "Node.js"
+name = "Node.js: npm, pnpm, Yarn and Bun caches"
+kind = "path"
+paths = [
+  "${npm_config_cache:-~/.npm}/{_cacache,_logs}",
+  "~/Library/pnpm/store", "~/Library/Caches/pnpm", "~/.pnpm-store", "~/.local/share/pnpm/store",
+  "~/Library/Caches/Yarn", "~/.cache/yarn",
+  "${BUN_INSTALL:-~/.bun}/install/cache",
+  "~/Library/Caches/{electron,electron-builder,node-gyp}", "~/.cache/node-gyp", "~/.node-gyp",
+  "~/.cache/node/corepack",
+]
+safety = "safe"
+note = "Packages are fetched again on the next install. Existing node_modules keep working."
+
+[[rule]]
+id = "yarn-berry-cache"
+group = "Languages"
+app = "Node.js"
+name = "Node.js: Yarn 2+ global cache"
+kind = "path"
+paths = ["~/.yarn/berry/cache"]
+safety = "caution"
+note = "Plug'n'Play projects run their packages from here: each stops working until `yarn install` downloads them again."
+
+[[rule]]
+id = "deno-cache"
+group = "Languages"
+app = "Deno"
+name = "Deno: module cache"
+kind = "path"
+paths = ["${DENO_DIR:-~/Library/Caches/deno}"]
+safety = "safe"
+note = "Modules are fetched again the next time a script imports them."
+
+[[rule]]
+id = "python-versions"
+group = "Languages"
+app = "Python"
+name = "Python: older releases (pyenv, uv)"
+kind = "versions"
+paths = ["${PYENV_ROOT:-~/.pyenv}/versions", "${UV_PYTHON_INSTALL_DIR:-~/.local/share/uv/python}"]
+version_regex = '^(?:cpython-)?(?P<name>\d+\.\d+)\.\d+'
+keep = 1
+keep_pinned = "python"
+safety = "caution"
+note = "Keeps the newest release of each 3.x, the default, any a project names (.python-version, .tool-versions), and any a virtualenv runs on."
+
+[[rule]]
+id = "python-caches"
+group = "Languages"
+app = "Python"
+name = "Python: pip, uv, Poetry and pre-commit caches"
+kind = "path"
+paths = [
+  "~/Library/Caches/pip",
+  "~/.cache/{pip,uv,pre-commit}",
+  "~/Library/Caches/pypoetry/{cache,artifacts}",
+  "~/.cache/pypoetry/{cache,artifacts}",
+]
+safety = "safe"
+
+[[rule]]
+id = "pdm-cache"
+group = "Languages"
+app = "Python"
+name = "Python: PDM cache"
+kind = "path"
+paths = ["~/Library/Caches/pdm"]
+safety = "risky"
+note = "PDM projects may link their installed packages here and break without it. `pdm cache clear` removes only what no project uses."
+
+[[rule]]
+id = "poetry-virtualenvs"
+group = "Languages"
+app = "Python"
+name = "Python: Poetry project environments"
+kind = "path"
+paths = ["~/Library/Caches/pypoetry/virtualenvs/*", "~/.cache/pypoetry/virtualenvs/*"]
+older_than_days = 30
+safety = "caution"
+note = "One environment per project, kept in Poetry's cache folder. `poetry install` in the project makes it again."
+
+[[rule]]
+id = "conda-pkgs"
+group = "Languages"
+app = "Python"
+name = "Python: conda package tarballs"
+kind = "path"
+paths = [
+  "~/{miniconda3,anaconda3,miniforge3,mambaforge,micromamba,.conda}/pkgs",
+  "~/opt/{miniconda3,anaconda3}/pkgs",
+]
+safety = "caution"
+
+[[rule]]
+id = "rust-toolchains"
+group = "Languages"
+app = "Rust"
+name = "Rust: toolchains installed by version"
+kind = "versions"
+paths = ["${RUSTUP_HOME:-~/.rustup}/toolchains"]
+# Only the ones installed by number or date: `stable`, `beta` and `nightly` are updated in place.
+# None stays for being newest: each was asked for by a project, and the pins say which still is.
+version_regex = '^(?:\d+\.\d+(?:\.\d+)?|(?:nightly|beta)-\d{4}-\d{2}-\d{2})-'
+keep = 0
+keep_pinned = "rust"
+safety = "caution"
+note = "A whole Rust each, often 500 MB or more. Kept: the default and any a project names (rust-toolchain.toml, rust-version in Cargo.toml). `rustup toolchain install` brings one back."
+
+[[rule]]
+id = "rust-caches"
+group = "Languages"
+app = "Rust"
+name = "Rust: cargo registry and git caches"
+kind = "path"
+paths = ["${CARGO_HOME:-~/.cargo}/registry/{cache,src}", "${CARGO_HOME:-~/.cargo}/git/checkouts"]
+safety = "safe"
+note = "Crates are fetched again by the next build."
+
+[[rule]]
+id = "go-sdks"
+group = "Languages"
+app = "Go"
+name = "Go: older releases (golang.org/dl)"
+kind = "versions"
+paths = ["~/sdk"]
+version_regex = '^go(?P<name>\d+\.\d+)'
+keep = 1
+keep_pinned = "go"
+safety = "caution"
+note = "`go1.x.y download` puts each in ~/sdk. Keeps the newest patch of each release and any a project names (toolchain in go.mod, .go-version)."
+
+[[rule]]
+id = "go-caches"
+group = "Languages"
+app = "Go"
+name = "Go: module and build caches"
+kind = "path"
+paths = ["${GOMODCACHE:-~/go/pkg/mod}/cache", "${GOPATH:-~/go}/pkg/mod/cache", "~/Library/Caches/go-build"]
+safety = "safe"
+note = "Modules are fetched and packages built again by the next build."
+
+[[rule]]
+id = "sdkman-versions"
+group = "Languages"
+app = "Java / JVM"
+name = "Java: older JDKs, Gradle, Maven (SDKMAN!)"
+kind = "versions"
+paths = ["${SDKMAN_DIR:-~/.sdkman}/candidates/*"]
+version_regex = '^(?P<name>\d+)[.-]'
+keep = 1
+keep_pinned = "*"
+safety = "caution"
+note = "Keeps the newest of each major version, the one `current` points to, and any a project names (.sdkmanrc). `sdk install` brings one back."
+
+[[rule]]
+id = "jvm-caches"
+group = "Languages"
+app = "Java / JVM"
+name = "Java: Maven, Ivy and sbt caches"
+kind = "path"
+paths = ["~/.m2/repository", "~/.ivy2/cache", "~/.sbt/boot"]
+safety = "caution"
+note = "Downloaded again by the next build. ~/.m2 also holds what you `mvn install`ed yourself: those come back only by building their projects again."
+
+[[rule]]
+id = "gradle-caches"
+group = "Languages"
+app = "Java / JVM"
+name = "Java: Gradle caches"
+kind = "path"
+paths = ["${GRADLE_USER_HOME:-~/.gradle}/caches", "${GRADLE_USER_HOME:-~/.gradle}/daemon"]
+# Comes back by itself, but as a download of every dependency again: often many GB.
+safety = "caution"
+note = "Downloaded again by the next build, which can take a while and many GB. Quit Android Studio and stop Gradle daemons first."
+
+[[rule]]
+id = "gradle-wrappers"
+group = "Languages"
+app = "Java / JVM"
+name = "Java: Gradle distributions"
+kind = "path"
+paths = ["${GRADLE_USER_HOME:-~/.gradle}/wrapper/dists/*"]
+older_than_days = 60
+safety = "caution"
+
+[[rule]]
+id = "ruby-versions"
+group = "Languages"
+app = "Ruby"
+name = "Ruby: older releases (rbenv, rvm, chruby)"
+kind = "versions"
+paths = ["${RBENV_ROOT:-~/.rbenv}/versions", "~/.rvm/rubies", "~/.rubies"]
+version_regex = '^(?:ruby-)?(?P<name>\d+\.\d+)\.\d+'
+keep = 1
+keep_pinned = "ruby"
+safety = "caution"
+note = "Keeps the newest release of each Ruby, the default, and any a project names (.ruby-version, .tool-versions). Each holds the gems installed for it."
+
+[[rule]]
+id = "ruby-caches"
+group = "Languages"
+app = "Ruby"
+name = "Ruby: gem and Bundler caches"
+kind = "path"
+paths = ["~/.gem/ruby/*/cache", "~/.gem/specs", "~/.bundle/cache"]
+safety = "safe"
+note = "Downloaded gem archives; installed gems keep working."
+
+[[rule]]
+id = "php-caches"
+group = "Languages"
+app = "PHP"
+name = "PHP: Composer cache"
+kind = "path"
+paths = ["~/.composer/cache", "~/Library/Caches/composer"]
+safety = "safe"
+note = "Packages are fetched again by the next composer install."
+
+[[rule]]
+id = "dotnet-caches"
+group = "Languages"
+app = ".NET"
+name = ".NET: NuGet packages and caches"
+kind = "path"
+paths = ["${NUGET_PACKAGES:-~/.nuget/packages}", "~/.local/share/NuGet/{http-cache,v3-cache,plugins-cache}"]
+safety = "caution"
+note = "Restored again by the next build (`dotnet restore`), which can take a while."
+
+[[rule]]
+id = "dart-pub-cache"
+group = "Languages"
+app = "Dart & Flutter"
+name = "Dart & Flutter: package caches"
+kind = "path"
+paths = ["${PUB_CACHE:-~/.pub-cache}/{hosted,git,_temp}", "~/.cache/flutter"]
+safety = "caution"
+note = "Packages pub downloaded for your projects. `flutter pub get` or `dart pub get` downloads what a project needs again; tools added with `dart pub global activate` may need activating again."
+
+[[rule]]
+id = "zig-cache"
+group = "Languages"
+app = "Zig"
+name = "Zig: global cache"
+kind = "path"
+paths = ["${ZIG_GLOBAL_CACHE_DIR:-~/.cache/zig}"]
+safety = "caution"
+note = "Built again and its packages fetched again by the next build."
+
+[[rule]]
+id = "ghc-versions"
+group = "Languages"
+app = "Haskell"
+name = "Haskell: older GHC releases (GHCup)"
+kind = "versions"
+paths = ["~/.ghcup/ghc"]
+version_regex = '^(?P<name>\d+\.\d+)\.'
+keep = 1
+protect_links = ["~/.ghcup/bin/ghc"]
+safety = "caution"
+note = "Keeps the newest release of each GHC and the one set with `ghcup set`."
+
+[[rule]]
+id = "haskell-caches"
+group = "Languages"
+app = "Haskell"
+name = "Haskell: Cabal, Stack and GHCup downloads"
+kind = "path"
+paths = ["~/.cabal/packages", "~/.stack/pantry", "~/.ghcup/cache"]
+safety = "caution"
+note = "Package indexes and sources, fetched again by the next build."
+
+[[rule]]
+id = "ocaml-cache"
+group = "Languages"
+app = "OCaml"
+name = "OCaml: opam download cache"
+kind = "path"
+paths = ["~/.opam/download-cache"]
+safety = "caution"
+note = "Package sources, fetched again by the next opam install."
+
+[[rule]]
+id = "elixir-cache"
+group = "Languages"
+app = "Elixir"
+name = "Elixir: Hex package cache"
+kind = "path"
+paths = ["~/.hex/packages"]
+safety = "caution"
+note = "Package archives, fetched again by the next mix deps.get."
+
+[[rule]]
+id = "mise-asdf-versions"
+group = "Languages"
+app = "mise / asdf"
+name = "mise / asdf: older language versions"
+kind = "versions"
+paths = ["${MISE_DATA_DIR:-~/.local/share/mise}/installs/*", "${ASDF_DATA_DIR:-~/.asdf}/installs/*"]
+version_regex = '^v?(?P<name>\d+)\.'
+keep = 1
+keep_pinned = "*"
+safety = "caution"
+note = "Keeps the newest of each major version, the global ones, any a project names (.tool-versions, mise.toml), and any a virtualenv runs on."
+
+[[rule]]
+id = "simulators"
+group = "Xcode & mobile"
+app = "Xcode"
+name = "Simulators not used recently"
+kind = "simulators"
+older_than_days = 30
+safety = "caution"
+note = "Devices not booted for 30 days (or never). Deleted with `xcrun simctl delete`; recreate any time in Xcode."
+
+[[rule]]
+id = "sim-runtimes"
+group = "Xcode & mobile"
+app = "Xcode"
+name = "Older simulator runtimes"
+kind = "sim-runtimes"
+older_than_days = 30
+safety = "caution"
+note = "Runtimes other than the newest per platform that haven't been used for 30 days. Removed with `xcrun simctl runtime delete`."
+
+[[rule]]
+id = "xcode-derived-data"
+group = "Xcode & mobile"
+app = "Xcode"
+name = "DerivedData"
+kind = "path"
+paths = ["~/Library/Developer/Xcode/DerivedData/*"]
+safety = "safe"
+note = "Build products and indexes; Xcode rebuilds them."
+
+[[rule]]
+id = "xcode-caches"
+group = "Xcode & mobile"
+app = "Xcode"
+name = "Xcode & simulator caches"
+kind = "path"
+paths = [
+  "~/Library/Developer/Xcode/UserData/Previews",
+  "~/Library/Developer/CoreSimulator/Caches",
+  "~/Library/Logs/CoreSimulator",
+  "~/Library/Caches/com.apple.dt.Xcode",
+  "~/Library/Developer/Xcode/Products",
+  "~/Library/Caches/org.swift.swiftpm",
+  "~/Library/Caches/CocoaPods",
+]
+safety = "safe"
+
+[[rule]]
+id = "xcode-device-support"
+group = "Xcode & mobile"
+app = "Xcode"
+name = "Device support files for old iOS versions"
+kind = "path"
+paths = ["~/Library/Developer/Xcode/*DeviceSupport/*"]
+older_than_days = 90
+safety = "caution"
+note = "Recreated automatically when you plug in a device running that OS."
+
+[[rule]]
+id = "xcode-archives"
+group = "Xcode & mobile"
+app = "Xcode"
+name = "Old app archives"
+kind = "path"
+paths = ["~/Library/Developer/Xcode/Archives/*"]
+older_than_days = 180
+safety = "risky"
+note = "Needed to symbolicate crash reports of builds you shipped."
+
+[[rule]]
+id = "android-caches"
+group = "Xcode & mobile"
+app = "Android / Expo"
+name = "Android and Expo caches"
+kind = "path"
+paths = [
+  "~/.android/{cache,build-cache}",
+  "~/.expo/{android-apk-cache,ios-simulator-app-cache,native-modules-cache,template-cache,versions-cache,schema-cache}",
+]
+safety = "caution"
+note = "Downloaded again by the next build. Quit Android Studio first."
+
+[[rule]]
+id = "docker"
+group = "Developer apps"
+app = "Docker / OrbStack"
+name = "Docker reclaimable space"
+kind = "docker"
+safety = "caution"
+note = "Uses `docker … prune`. Only shown when the Docker daemon is running."
+
+[[rule]]
+id = "dev-app-caches"
+group = "Developer apps"
+app = "Postman / Insomnia / Bruno / GitHub Desktop…"
+name = "Developer app caches"
+kind = "path"
+# Electron's own caches, as for the editors: what the app rebuilds. Not its data folders.
+paths = [
+  "~/Library/Application Support/{Postman,Insomnia,Bruno,bruno,GitHub Desktop,MongoDB Compass,beekeeper-studio,Docker Desktop}/{Cache,Code Cache,GPUCache,DawnGraphiteCache,DawnWebGPUCache}",
+]
+safety = "safe"
+note = "Web and GPU caches the app rebuilds. Collections, connections and settings stay."
+
+[[rule]]
+id = "browser-test-binaries"
+group = "Developer apps"
+app = "Playwright / Puppeteer"
+name = "Old Playwright browser builds"
+kind = "versions"
+paths = ["${PLAYWRIGHT_BROWSERS_PATH:-~/Library/Caches/ms-playwright}"]
+version_regex = '^(?P<name>[a-z_-]+?)-(?P<ver>\d+)$'
+keep = 1
+safety = "safe"
+note = "Each Playwright release downloads new Chromium/Firefox/WebKit builds."
+
+[[rule]]
+id = "puppeteer-cache"
+group = "Developer apps"
+app = "Puppeteer / Cypress / Camoufox"
+name = "Browsers downloaded for testing"
+kind = "path"
+paths = ["${PUPPETEER_CACHE_DIR:-~/.cache/puppeteer}", "~/Library/Caches/{Cypress,camoufox}"]
+safety = "caution"
+
+[[rule]]
+id = "homebrew"
+group = "CLI tools"
+app = "Homebrew"
+name = "Homebrew old versions, downloads and unused dependencies"
+kind = "homebrew"
+safety = "safe"
+note = "`brew cleanup --prune=all` and `brew autoremove`."
+
+[[rule]]
+id = "browser-caches"
+group = "Browsers"
+app = "Chrome / Brave / Edge / Arc / Firefox"
+name = "Browser caches"
+kind = "path"
+paths = [
+  "~/Library/Caches/{Google/Chrome,BraveSoftware,Microsoft Edge,Arc,Firefox,company.thebrowser.Browser}",
+  "~/Library/Application Support/{Google/Chrome,BraveSoftware/Brave-Browser,Microsoft Edge}/*/{Code Cache,GPUCache,Service Worker/CacheStorage}",
+  "~/Library/Application Support/Arc/User Data/*/{Code Cache,GPUCache,Service Worker/CacheStorage}",
+]
+safety = "safe"
+note = "Pages load slower once, nothing else changes."
+
+[[rule]]
+id = "chrome-ai-model"
+group = "Browsers"
+app = "Chrome"
+name = "Chrome on-device AI model"
+kind = "path"
+paths = ["~/Library/Application Support/{Google/Chrome,Microsoft Edge}/OptGuideOnDeviceModel"]
+safety = "caution"
+note = "Gemini Nano (~4 GB). Chrome downloads it again if on-device AI features stay enabled."
+
+[[rule]]
+id = "project-builds"
+group = "Projects"
+app = "Your code"
+name = "Build output of your projects"
+kind = "projects"
+
+[[rule]]
+id = "sparkle-updates"
+group = "App updates"
+app = "Apps"
+name = "App updates already downloaded"
+kind = "sparkle"
+paths = ["~/Library/Caches/*/org.sparkle-project.Sparkle"]
+safety = "safe"
+note = "Update packages that apps downloaded with Sparkle, the updater many Mac apps use, and left behind. Skipped while an app's updater is running; re-downloaded when needed."
+
+[[rule]]
+id = "warp-autoupdate"
+group = "App updates"
+app = "Warp"
+name = "Warp update downloaded but not installed"
+kind = "path"
+paths = ["~/Library/Application Support/dev.warp.Warp-*/autoupdate/*"]
+safety = "safe"
+note = "Opening Warp installs it and cleans up; deleted, Warp downloads it again."
+
+[[rule]]
+id = "orphans"
+catch_all = true
+group = "Leftovers"
+app = "Uninstalled apps"
+name = "Data left by apps that are no longer installed"
+kind = "orphans"
+older_than_days = 30
+min_size_mb = 1
+safety = "risky"
+note = "Folders in ~/Library whose name matches no installed app. A guess — CLI tools also store data here. Check before deleting."
+
+[[rule]]
+id = "swiftui-drag"
+group = "System"
+app = "macOS"
+name = "Leftover drag-and-drop temp folders"
+kind = "path"
+paths = ["~/Library/Caches/com.apple.SwiftUI.Drag-*"]
+safety = "safe"
+
+[[rule]]
+id = "caches-holding-more"
+group = "System"
+app = "Apps"
+name = "Cache folders that hold more than caches"
+kind = "path"
+# Under a cache folder's name, but other cleaners broke things deleting them. Each claims its folder
+# from the catch-all below.
+paths = [
+  "~/.cache/lm-studio",
+  "~/Library/Caches/{Buzz,Coursier,kitty,cua-driver,docker-secrets-engine,org.Zellij-Contributors.Zellij,ms-playwright-mcp}",
+  "~/Library/Caches/org.R-project.R/R/renv",
+  "~/Library/Caches/pnpm/dlx",
+]
+safety = "risky"
+note = "Not only cache: kept models or settings (LM Studio, Buzz), the JDK JAVA_HOME points at (Coursier), live sockets (Docker, Cua), saved sessions (Zellij), signed-in browser profiles (Playwright MCP), packages projects link to (renv), commands running now (pnpm dlx)."
+
+[[rule]]
+id = "user-caches"
+catch_all = true
+group = "System"
+app = "Apps"
+name = "Application caches"
+kind = "path"
+paths = ["~/Library/Caches/*", "~/.cache/*"]
+exclude = [
+  "~/Library/Caches/com.apple.*",
+  "~/Library/Caches/{CloudKit,FamilyCircle,GameKit,GeoServices,Animoji}",
+  "~/Library/Caches/Homebrew",
+  "~/.cache/mop",
+  # Not caches: Google's apps (Gemini, Chrome, Drive) keep an identity and a log queue here, and
+  # rewrite them nonstop once deleted.
+  "~/Library/Caches/{GIPPseudonymousID,CCTClearcutLogger}",
+  # Its own rule takes only the rebuilt parts; the rest (LocalHistory) stays.
+  "~/Library/Caches/JetBrains",
+]
+# Caution, not safe: every folder in here is taken by its place alone. Rules of their own claim the
+# ones known.
+safety = "caution"
+note = "Most of this is rebuilt by its app, but a tool may keep logins or downloads here too: look at what each one is. Quit big apps first so they do not rewrite while you delete."
+
+[[rule]]
+id = "user-logs"
+catch_all = true
+group = "System"
+app = "Apps"
+name = "Logs and crash reports"
+kind = "path"
+# DiagnosticReports goes by its files only: macOS cannot make the folder again, and crash reports
+# stop being saved without it.
+paths = ["~/Library/Logs/*", "~/Library/Logs/DiagnosticReports/*"]
+exclude = ["~/Library/Logs/DiagnosticReports"]
+safety = "safe"
+
+[[rule]]
+id = "installers"
+group = "System"
+app = "Downloads"
+name = "Installers in Downloads"
+kind = "path"
+paths = ["~/Downloads/*.{dmg,pkg,iso,xip}"]
+older_than_days = 7
+safety = "caution"
+
+[[rule]]
+id = "trash"
+group = "System"
+app = "Finder"
+name = "Trash"
+kind = "path"
+paths = ["~/.Trash/*"]
+# Nothing here comes back once deleted, but you already threw it away.
+safety = "caution"
+
+[[rule]]
+id = "ios-backups"
+group = "System"
+app = "Finder"
+name = "iPhone / iPad backups"
+kind = "path"
+paths = ["~/Library/Application Support/MobileSync/Backup/*"]
+safety = "risky"
+note = "Local device backups. Needs Full Disk Access for the terminal to read."
+
+[[rule]]
+id = "old-downloads"
+catch_all = true
+group = "System"
+app = "Downloads"
+name = "Downloads untouched for 90 days"
+kind = "path"
+paths = ["~/Downloads/*"]
+older_than_days = 90
+safety = "risky"

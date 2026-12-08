@@ -1,0 +1,47 @@
+[package]
+name = "mop"
+version = "0.1.0"
+edition = "2024"
+# let chains (`if let … && let …`), and ratatui's own minimum.
+rust-version = "1.88"
+description = "Space back, nothing broken: a Mac disk cleaner that explains every item and chooses none for you"
+license = "GPL-3.0-or-later"
+repository = "https://github.com/abel3t/mop"
+homepage = "https://github.com/abel3t/mop"
+readme = "README.md"
+keywords = ["macos", "disk", "cleaner", "cli", "tui"]
+categories = ["command-line-utilities"]
+# Installed with Homebrew; the name `mop` on crates.io belongs to another crate.
+publish = false
+
+[dependencies]
+chrono = { version = "0.4.45", default-features = false, features = ["clock", "std"] }
+dirs = "7.0.0"
+glob = "0.3.4"
+libc = "0.2.191"
+plist = "1.10.5"
+ratatui = "0.30.2"
+rayon = "1.12.0"
+regex = "1.13.2"
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.157"
+toml = "1.2.3"
+unicode-width = "0.2.3"
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true
+
+# Checked by `cargo clippy -- -D warnings` in CI. Kept small: each is a bug
+# class mop has had, not style.
+[lints.clippy]
+# Every unsafe block says why it is sound.
+undocumented_unsafe_blocks = "deny"
+# A panic in mop is a scan that stops or a screen that hangs: handle the
+# case, or `expect` an invariant with its reason. Tests may unwrap (clippy.toml).
+unwrap_used = "warn"
+# Sizes and terminal cells: convert with try_from, or say why a cast is exact.
+cast_possible_truncation = "warn"
+cast_sign_loss = "warn"
+format_push_string = "warn"
