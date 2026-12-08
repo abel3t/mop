@@ -16,6 +16,14 @@ Mac disk cleaner. Finds the junk, says what each thing is, deletes only what you
 brew install abel3t/tap/mop
 ```
 
+Without Homebrew, or if brew asks for newer Command Line Tools:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/abel3t/mop/main/install.sh | sh
+```
+
+It checks the download's SHA-256 and installs to `~/.local/bin`; run it again to update. [Read it first](install.sh).
+
 macOS 11+. Give your terminal Full Disk Access for a full scan.
 
 ## Use

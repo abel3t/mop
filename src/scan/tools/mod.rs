@@ -153,6 +153,11 @@ fn is_shared_dot_dir(name: &str) -> bool {
         || crate::guard::is_protected_home_name(name)
 }
 
+/// `mop`, `mop — its folder …`, `mop (broken link)`: the tool's name is the label's first word.
+fn is_mop(label: &str) -> bool {
+    label.split([' ', '@']).next() == Some("mop")
+}
+
 /// `$GOBIN`, else the first `$GOPATH`'s bin, else `~/go/bin`.
 fn go_bin(h: &Path) -> PathBuf {
     if let Some(b) = env_dir("GOBIN") {
@@ -226,6 +231,9 @@ pub fn find(rule: &RuleDef, shielded: &mut Vec<PathBuf>) -> Vec<Cand> {
         Some(Action::Command { args, .. }) => !args.last().is_some_and(|a| a.starts_with('-')),
         Some(Action::BrewUninstall { .. } | Action::Delete(_)) | None => true,
     });
+    // mop itself, however installed (Homebrew, the install script): the copy that runs is kept by
+    // the guard, and another copy is not a tool the user forgot.
+    out.retain(|c| !is_mop(&c.label));
     // Tools with the same command (one package in two Node versions) find the same data folders.
     let mut seen = HashSet::new();
     out.retain(|c| seen.insert(c.path.clone()));

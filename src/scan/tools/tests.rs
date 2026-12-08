@@ -573,3 +573,18 @@ fn a_gem_command_names_its_gem() {
     assert_eq!(wrapped_gem(wrapper).as_deref(), Some("xcodeproj"));
     assert_eq!(wrapped_gem("#!/bin/sh\nexec foo\n"), None);
 }
+
+#[test]
+fn mop_is_never_offered_as_an_unused_tool() {
+    for label in [
+        "mop",
+        "mop — its folder ~/.mop",
+        "mop (broken link)",
+        "mop@0.1.0",
+    ] {
+        assert!(is_mop(label), "{label}");
+    }
+    for label in ["mopidy", "moped", "gh", "go-mop"] {
+        assert!(!is_mop(label), "{label}");
+    }
+}

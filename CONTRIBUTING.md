@@ -53,5 +53,5 @@ All deletion goes through `delete::execute` (`src/delete.rs`): the guard (`src/g
 ## Releasing
 
 1. Set `version` in `Cargo.toml`, run `cargo build` to update `Cargo.lock`.
-2. Add `## X.Y.Z - YYYY-MM-DD` to `CHANGELOG.md`.
+2. Rename `## Unreleased` in `CHANGELOG.md` to `## X.Y.Z - YYYY-MM-DD`.
 3. Push the tag `vX.Y.Z`. The release workflow builds, publishes and updates the Homebrew tap.

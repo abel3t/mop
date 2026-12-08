@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Install without Homebrew: `curl -fsSL https://raw.githubusercontent.com/abel3t/mop/main/install.sh | sh`
+- Never offers mop itself, wherever it is installed
+
 ## 0.1.0 - 2026-12-08
 
 First release. Space back, nothing broken.

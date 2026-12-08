@@ -99,6 +99,11 @@ pub(crate) fn guard_in(p: &Path, home: &Path) -> Result<(), String> {
     if home.starts_with(&parts) {
         return Err("refusing to delete home or a parent of it".into());
     }
+    // Installed by hand (~/.local/bin) it looks like any other tool, and a build folder may hold
+    // the one running: mop never offers itself.
+    if own_exe().is_some_and(|me| self::parts(me).starts_with(&parts)) {
+        return Err("that is mop itself".into());
+    }
     if parts
         .iter()
         .any(|c| c.ends_with(".photoslibrary") || c.ends_with(".photolibrary"))
@@ -170,6 +175,13 @@ pub(crate) fn guard_in(p: &Path, home: &Path) -> Result<(), String> {
         return Ok(());
     }
     Err("outside the allowed locations".into())
+}
+
+/// The running program, links resolved; None if macOS will not say.
+fn own_exe() -> Option<&'static Path> {
+    static EXE: std::sync::OnceLock<Option<PathBuf>> = std::sync::OnceLock::new();
+    EXE.get_or_init(|| std::env::current_exe().and_then(fs::canonicalize).ok())
+        .as_deref()
 }
 
 pub fn is_protected_home_name(name: &str) -> bool {
@@ -394,6 +406,23 @@ mod tests {
         ] {
             assert!(refused(p), "{p} must be refused");
         }
+    }
+
+    #[test]
+    fn mop_never_deletes_itself_or_a_folder_holding_it() {
+        // This test's own binary: target/debug/deps/mop-…, with `target` taken as home, where
+        // `debug` would otherwise be an ordinary folder to offer.
+        let me = std::env::current_exe().unwrap().canonicalize().unwrap();
+        let home = me.ancestors().nth(3).unwrap();
+        for p in [me.as_path(), me.parent().unwrap(), &home.join("debug")] {
+            assert_eq!(
+                guard_in(p, home),
+                Err("that is mop itself".into()),
+                "{}",
+                p.display()
+            );
+        }
+        assert!(guard_in(&home.join("doc"), home).is_ok());
     }
 
     #[test]
