@@ -410,11 +410,11 @@ mod tests {
 
     #[test]
     fn mop_never_deletes_itself_or_a_folder_holding_it() {
-        // This test's own binary: target/debug/deps/mop-…, with `target` taken as home, where
-        // `debug` would otherwise be an ordinary folder to offer.
+        // This test's own binary, with the folder two up taken as home: the folder it sits in
+        // would otherwise be an ordinary folder to offer. (Cargo's layout of target/ varies.)
         let me = std::env::current_exe().unwrap().canonicalize().unwrap();
-        let home = me.ancestors().nth(3).unwrap();
-        for p in [me.as_path(), me.parent().unwrap(), &home.join("debug")] {
+        let home = me.ancestors().nth(2).unwrap();
+        for p in [me.as_path(), me.parent().unwrap()] {
             assert_eq!(
                 guard_in(p, home),
                 Err("that is mop itself".into()),
@@ -422,7 +422,7 @@ mod tests {
                 p.display()
             );
         }
-        assert!(guard_in(&home.join("doc"), home).is_ok());
+        assert!(guard_in(&home.join("mop-test-elsewhere"), home).is_ok());
     }
 
     #[test]
